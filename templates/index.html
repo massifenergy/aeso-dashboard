@@ -1,0 +1,1304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AESO Reserve Data</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg:     #0f1117;
+      --surf:   #1a1d27;
+      --surf2:  #22263a;
+      --border: #2a2d3e;
+      --accent: #3b82f6;
+      --text:   #e2e8f0;
+      --muted:  #64748b;
+      --danger: #ef4444;
+      --reg:    #6ee7b7;
+      --spin:   #fcd34d;
+      --supp:   #c4b5fd;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+           background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    header {
+      padding: 14px 24px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      position: sticky; top: 0; z-index: 20; background: var(--bg);
+    }
+    header h1 { font-size: 1.05rem; font-weight: 700; }
+    header .sub { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+
+    #fetch-banner {
+      display: none; background: #1e293b; border-bottom: 1px solid var(--border);
+      padding: 8px 24px; font-size: 0.75rem; color: var(--muted);
+      align-items: center; gap: 12px;
+    }
+    #fetch-banner.show { display: flex; }
+    .prog-track { flex: 1; height: 4px; background: var(--border); border-radius: 9999px; overflow: hidden; }
+    .prog-fill  { height: 100%; background: var(--accent); transition: width .4s; border-radius: 9999px; }
+
+    .dashboard {
+      padding: 20px 24px; border-bottom: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .dash-label { font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
+                  letter-spacing: .08em; color: var(--muted); margin-bottom: 2px; }
+    .cards { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; }
+    @media (max-width:800px) { .cards { grid-template-columns: 1fr; } }
+    .card { background: var(--surf); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+    .card .period { font-size: 0.68rem; color: var(--muted); font-weight: 600;
+                    text-transform: uppercase; letter-spacing: .05em; margin-bottom: 10px; }
+    .card .metrics { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; }
+    .card .metric-item { text-align: center; }
+    .card .metric-label { font-size: 0.6rem; color: var(--muted); text-transform: uppercase;
+                          letter-spacing: .05em; margin-bottom: 2px; }
+    .card .metric-val { font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .card .metric-unit { font-size: 0.58rem; color: var(--muted); }
+    .reg-col  { color: var(--reg);  }
+    .spin-col { color: var(--spin); }
+    .supp-col { color: var(--supp); }
+
+    .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width:900px) { .charts-row { grid-template-columns: 1fr; } }
+    .chart-wrap { background: var(--surf); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
+    .chart-title { font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+                   letter-spacing: .06em; color: var(--muted); margin-bottom: 12px; }
+    .chart-canvas-wrap { position: relative; height: 200px; }
+
+    .tab-bar { display: flex; border-bottom: 1px solid var(--border);
+               background: var(--surf); padding: 0 24px; }
+    .tab-btn {
+      background: transparent; border: none; border-bottom: 2px solid transparent;
+      color: var(--muted); padding: 10px 18px; font-size: 0.8rem; font-weight: 600;
+      cursor: pointer; letter-spacing: .03em; transition: color .15s, border-color .15s; border-radius: 0;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    .controls {
+      padding: 12px 24px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--surf);
+    }
+    .controls label { font-size: 0.75rem; color: var(--muted); }
+    .controls input[type=date] {
+      background: var(--surf2); border: 1px solid var(--border); color: var(--text);
+      border-radius: 7px; padding: 5px 10px; font-size: 0.78rem; cursor: pointer;
+    }
+    .sep { width: 1px; height: 20px; background: var(--border); }
+    .stat-pill { font-size: 0.7rem; color: var(--muted); background: var(--surf2);
+                 border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; }
+    .stat-pill span { color: var(--text); font-weight: 600; }
+
+    button {
+      background: var(--accent); color: #fff; border: none; border-radius: 7px;
+      padding: 6px 14px; font-size: 0.78rem; cursor: pointer; transition: opacity .15s; white-space: nowrap;
+    }
+    button:hover { opacity: .85; }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+    .btn-ghost:hover { border-color: var(--accent); color: var(--text); opacity: 1; }
+
+    #tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+    thead { position: sticky; top: 57px; z-index: 5; }
+    thead tr.hdr-group th {
+      background: var(--surf2); padding: 6px 10px; border-bottom: 1px solid var(--border);
+      font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .06em; color: var(--muted); text-align: center;
+    }
+    thead tr.hdr-group th.left { text-align: left; }
+    thead tr.hdr-cols th {
+      background: var(--surf); padding: 7px 10px; border-bottom: 2px solid var(--border);
+      font-size: 0.68rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: .05em; color: var(--muted); white-space: nowrap; text-align: right;
+    }
+    thead tr.hdr-cols th.left { text-align: left; }
+    tbody tr { border-bottom: 1px solid rgba(255,255,255,0.03); }
+    tbody tr:hover td { background: rgba(255,255,255,0.025); }
+    tbody tr.day-first td { border-top: 1px solid var(--border); }
+    td { padding: 5px 10px; white-space: nowrap; text-align: right; }
+    td.left { text-align: left; }
+    td.dim { color: var(--muted); }
+    .col-pool { color: #93c5fd; }
+    .col-reg  { color: var(--reg); }
+    .col-spin { color: var(--spin); }
+    .col-supp { color: var(--supp); }
+    tfoot tr td { background: var(--surf2); border-top: 2px solid var(--border);
+                  font-weight: 700; padding: 7px 10px; position: sticky; bottom: 0; z-index: 4; }
+
+    .badge { display: inline-block; padding: 1px 7px; border-radius: 9999px;
+             font-size: .63rem; font-weight: 700; letter-spacing: .03em; }
+    .p-on  { background: rgba(59,130,246,.18);  color: #93c5fd; }
+    .p-off { background: rgba(139,92,246,.18);  color: #c4b5fd; }
+    .p-am  { background: rgba(251,191,36,.18);  color: #fcd34d; }
+    .p-pm  { background: rgba(249,115,22,.18);  color: #fb923c; }
+
+    .spin-icon { display: inline-block; width: 13px; height: 13px;
+      border: 2px solid rgba(255,255,255,.1); border-top-color: var(--accent);
+      border-radius: 50%; animation: rot .7s linear infinite; vertical-align: middle; }
+    @keyframes rot { to { transform: rotate(360deg); } }
+    .msg { padding: 48px; text-align: center; color: var(--muted); font-size: .85rem; }
+
+    /* ── Generation Revenue ─────────────────────────────────────── */
+    .gen-toolbar {
+      padding: 12px 24px; border-bottom: 1px solid var(--border);
+      background: var(--surf); display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    }
+    .gen-box-input {
+      flex: 1; min-width: 220px; background: var(--surf2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 7px; padding: 5px 10px; font-size: .76rem;
+    }
+    .gen-log {
+      display: none; margin: 8px 24px; padding: 8px 12px;
+      background: #0a0e1a; border: 1px solid var(--border); border-radius: 8px;
+      font-family: monospace; font-size: .7rem; color: #64748b;
+      max-height: 130px; overflow-y: auto; line-height: 1.7;
+    }
+    .gen-log .lok   { color: #34d399; }
+    .gen-log .lerr  { color: #f87171; }
+    .gen-log .lhead { color: #60a5fa; font-weight: 700; }
+    /* ── Summary strip (top aggregate cards) ── */
+    .gen-summary-strip {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr));
+      gap: 12px; padding: 20px 24px 4px;
+    }
+    .gen-summary-card {
+      background: var(--surf2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .gen-summary-top { display: flex; align-items: center; gap: 10px; }
+    .gen-summary-icon { font-size: 1.4rem; flex-shrink: 0; }
+    .gen-summary-label { font-size: .82rem; font-weight: 800; color: var(--text); }
+    .gen-summary-sub { font-size: .62rem; color: var(--muted); margin-top: 1px; }
+    .gen-summary-kpis { display: flex; flex-direction: column; gap: 4px; }
+    .gen-summary-kpi { display: flex; justify-content: space-between; align-items: baseline; }
+    .gen-summary-kpi-lbl { font-size: .6rem; font-weight: 600; text-transform: uppercase;
+                           letter-spacing: .04em; color: var(--muted); }
+    .gen-summary-kpi-val { font-size: .82rem; font-weight: 800; }
+    /* ── Cards section header ── */
+    .gen-cards-section { padding: 20px 24px 0; }
+    .gen-cards-section-hdr {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+      font-size: .78rem; font-weight: 800; color: var(--muted); text-transform: uppercase;
+      letter-spacing: .06em;
+    }
+    .gen-cards-section-count {
+      font-weight: 500; font-size: .68rem; color: var(--muted);
+      background: var(--surf2); border: 1px solid var(--border);
+      border-radius: 999px; padding: 1px 8px; margin-left: 4px;
+    }
+    /* ── Asset grid ── */
+    .gen-asset-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(440px,1fr));
+      gap: 14px; margin-bottom: 4px;
+    }
+    .gen-asset-card { background: var(--surf); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .gen-asset-hdr {
+      display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
+      background: linear-gradient(90deg,#0f172a,#1e3a8a); color: #fff;
+    }
+    .gen-asset-hdr h4 { font-size: .85rem; font-weight: 700; overflow: hidden;
+                         text-overflow: ellipsis; white-space: nowrap; max-width: 280px; margin: 0; }
+    .gen-asset-id { font-weight: 400; opacity: .65; font-size: .78rem; }
+    .gen-asset-badges { display: flex; gap: 5px; margin-top: 4px; flex-wrap: wrap; }
+    .gen-badge {
+      font-size: .55rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+      padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,.15); color: rgba(255,255,255,.9);
+    }
+    .gen-badge.mw  { background: rgba(59,130,246,.35); }
+    .gen-badge.fuel { background: rgba(16,185,129,.3); }
+    .gen-del-btn {
+      background: rgba(255,255,255,.1); border: none; color: rgba(255,255,255,.65);
+      width: 24px; height: 24px; border-radius: 50%; cursor: pointer; font-size: .8rem;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .gen-del-btn:hover { background: rgba(239,68,68,.6); color: #fff; }
+    .gen-kpi-row { display: grid; grid-template-columns: 1fr 1fr 1fr; border-bottom: 1px solid var(--border); }
+    .gen-kpi { padding: 10px 12px; text-align: center; border-right: 1px solid var(--border); }
+    .gen-kpi:last-child { border-right: none; }
+    .gen-kpi-lbl { font-size: .58rem; font-weight: 700; text-transform: uppercase;
+                   letter-spacing: .05em; color: var(--muted); display: block; margin-bottom: 3px; }
+    .gen-kpi-val { font-size: 1rem; font-weight: 800; display: block; }
+    .gen-kpi-val.green  { color: #34d399; }
+    .gen-kpi-val.blue   { color: var(--accent); }
+    .gen-kpi-val.yellow { color: #fcd34d; }
+    /* ── Economics estimates row ── */
+    .gen-econ-row {
+      display: grid; grid-template-columns: 1fr 1fr 1fr 1fr;
+      border-bottom: 1px solid var(--border); background: rgba(255,255,255,.02);
+    }
+    .gen-econ-item { padding: 8px 12px; border-right: 1px solid var(--border); }
+    .gen-econ-item:last-child { border-right: none; }
+    .gen-econ-lbl  { font-size: .55rem; font-weight: 700; text-transform: uppercase;
+                     letter-spacing: .05em; color: var(--muted); display: block; margin-bottom: 2px; }
+    .gen-econ-val  { font-size: .88rem; font-weight: 800; color: var(--text); display: block; }
+    .gen-econ-note { font-size: .58rem; color: var(--muted); display: block; margin-top: 1px; opacity: .7; }
+    .gen-chart-wrap { padding: 12px 14px; }
+    .gen-chart-tabs { display: flex; margin-bottom: 8px; border: 1px solid var(--border);
+                      border-radius: 6px; overflow: hidden; width: fit-content; }
+    .gen-chart-tab {
+      padding: 3px 10px; font-size: .68rem; font-weight: 600;
+      background: transparent; border: none; color: var(--muted); cursor: pointer;
+      border-right: 1px solid var(--border); transition: all .12s;
+    }
+    .gen-chart-tab:last-child { border-right: none; }
+    .gen-chart-tab.active { background: var(--accent); color: #fff; }
+    .gen-chart-wrap canvas { max-height: 160px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>AESO ETS — Pool Price &amp; Active Operating Reserve Data</h1>
+    <div class="sub">Regulating · Spinning · Supplemental · On-Peak &amp; Off-Peak prices from ets.aeso.ca</div>
+  </div>
+  <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+    <span id="db-stats" style="font-size:.7rem;color:var(--muted);white-space:nowrap"></span>
+    <button id="refresh-btn" onclick="triggerRefresh()" title="Refresh data from AESO"
+      style="font-size:.7rem;padding:3px 10px;background:transparent;border:1px solid var(--border);
+             color:var(--muted);border-radius:4px;cursor:pointer;white-space:nowrap">
+      ↻ Refresh
+    </button>
+  </div>
+</header>
+
+<div id="fetch-banner">
+  <span id="fetch-msg">Fetching historical data…</span>
+  <div class="prog-track"><div class="prog-fill" id="prog-fill" style="width:0%"></div></div>
+  <span id="fetch-pct">0%</span>
+</div>
+
+<div class="dashboard">
+  <div>
+    <div class="dash-label">Income Summary ($/MW · negative values shown as 0)</div>
+    <div class="cards" id="dash-cards">
+      <div class="card"><div class="period">Loading…</div></div>
+      <div class="card"><div class="period">Loading…</div></div>
+      <div class="card"><div class="period">Loading…</div></div>
+    </div>
+  </div>
+  <div class="charts-row">
+    <div class="chart-wrap">
+      <div class="chart-title">Last 30 Days — Daily Income &amp; Avg Pool Price</div>
+      <div class="chart-canvas-wrap"><canvas id="daily-chart"></canvas></div>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart-title">Annual Income by Reserve Type ($/MW)</div>
+      <div class="chart-canvas-wrap"><canvas id="annual-chart"></canvas></div>
+    </div>
+  </div>
+  <div class="chart-wrap">
+    <div class="chart-title" style="display:flex;align-items:center;justify-content:space-between">
+      <span>Monthly Earnings by Ancillary Service ($/MW)</span>
+      <button onclick="exportMonthlyCSV()" class="btn-ghost" style="font-size:.7rem;padding:3px 10px">&#8659; Export CSV</button>
+    </div>
+    <div class="chart-canvas-wrap" style="height:220px"><canvas id="monthly-chart"></canvas></div>
+  </div>
+</div>
+
+<div class="tab-bar">
+  <button class="tab-btn active" id="tab-prices"  onclick="switchTab('prices')">Price Data</button>
+  <button class="tab-btn"        id="tab-income"  onclick="switchTab('income')">Income</button>
+  <button class="tab-btn"        id="tab-gen-rev" onclick="switchTab('gen-rev')">&#9889; Generation Revenue</button>
+</div>
+
+<!-- Date controls — hidden on gen-rev tab -->
+<div class="controls" id="date-controls">
+  <label>From</label><input type="date" id="date-from"/>
+  <label>To</label><input type="date" id="date-to"/>
+  <div class="sep"></div>
+  <button onclick="quickRange('yesterday')" id="qr-yesterday">Yesterday</button>
+  <button onclick="quickRange('week')"  id="qr-week"      class="btn-ghost">Last 7 Days</button>
+  <button onclick="quickRange('month')" id="qr-month"     class="btn-ghost">Last Month</button>
+  <button onclick="quickRange('year')"  id="qr-year"      class="btn-ghost">Last Year</button>
+  <button onclick="quickRange('all')"   id="qr-all"       class="btn-ghost">Since 2021</button>
+  <div class="sep"></div>
+  <button onclick="loadData()" id="load-btn">Load Data</button>
+  <button onclick="exportCSV()" class="btn-ghost">Export CSV</button>
+  <div class="sep"></div>
+  <div class="stat-pill">Rows: <span id="row-count">—</span></div>
+</div>
+
+<!-- Prices / Income table -->
+<div id="tbl-wrap">
+  <div class="msg"><span class="spin-icon"></span>&nbsp; Loading data…</div>
+</div>
+
+<!-- Generation Revenue panel — completely separate DOM node -->
+<div id="gen-rev-panel" style="display:none">
+
+  <div class="gen-toolbar">
+    <input type="file" id="gen-file-input" accept=".csv,.txt,.zip" multiple
+           style="display:none" onchange="uploadGenCSV(event)">
+    <button onclick="document.getElementById('gen-file-input').click()">&#8679; Upload CSV(s) / ZIP(s)</button>
+    <div class="sep"></div>
+    <input id="gen-box-link" type="url" class="gen-box-input"
+           placeholder="Box shared folder URL (requires BOX_ACCESS_TOKEN env var)">
+    <button onclick="saveBoxLink()" class="btn-ghost">Save Link</button>
+    <button onclick="triggerBoxSync()" id="btn-box-sync" class="btn-ghost">&#8635; Sync from Box</button>
+    <span id="gen-sync-status" style="font-size:.7rem;color:var(--muted)"></span>
+    <button onclick="loadGenRevTab()" class="btn-ghost" style="margin-left:auto">&#8635; Refresh</button>
+  </div>
+
+  <!-- Upload progress bar -->
+  <div id="gen-upload-progress" style="display:none;padding:8px 24px;border-bottom:1px solid var(--border);background:var(--surf2)">
+    <div style="display:flex;align-items:center;gap:10px;font-size:.75rem;color:var(--muted)">
+      <span id="gen-upload-label">Uploading…</span>
+      <div style="flex:1;height:6px;background:var(--border);border-radius:9999px;overflow:hidden">
+        <div id="gen-upload-bar" style="height:100%;background:var(--accent);width:0%;transition:width .15s;border-radius:9999px"></div>
+      </div>
+      <span id="gen-upload-pct">0%</span>
+    </div>
+    <div id="gen-upload-detail" style="font-size:.7rem;color:var(--muted);margin-top:4px"></div>
+  </div>
+
+  <div class="gen-log" id="gen-log"></div>
+
+  <div id="gen-body">
+    <div class="msg"><span class="spin-icon"></span>&nbsp; Loading generation data…</div>
+  </div>
+
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────
+let _tab         = 'prices';
+let _priceData   = [];
+let _incomeData  = [];
+let _annualChart  = null;
+let _dailyChart   = null;
+let _monthlyChart = null;
+let _monthlyData  = [];
+let fetchPoller  = null;
+const _genCharts = {};
+let _genSyncPoller = null;
+
+// Lazy chart rendering — only build a chart when the card scrolls into view
+const _chartObserver = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    const card = entry.target;
+    const assetId = +card.dataset.assetId;
+    if (!_genCharts[assetId] && card._genAnnual) {
+      buildGenChartAnnual(assetId, card._genAnnual);
+    }
+    _chartObserver.unobserve(card);
+  }
+}, { rootMargin: '200px' });
+
+// ── Helpers ────────────────────────────────────────────────────────
+const toISO     = d => d.toISOString().slice(0,10);
+const addDays   = (d,n) => { const r=new Date(d); r.setDate(r.getDate()+n); return r; };
+const fmt       = v => v==null ? '—' : v.toLocaleString('en-CA',{minimumFractionDigits:2,maximumFractionDigits:2});
+const yesterday = () => { const d=new Date(); d.setDate(d.getDate()-1); return d; };
+const fmtRev    = n => {
+  if (!n) return '$0';
+  if (n>=1e6) return '$'+(n/1e6).toFixed(2)+'M';
+  if (n>=1e3) return '$'+(n/1e3).toFixed(1)+'K';
+  return '$'+Math.round(n).toLocaleString('en-CA');
+};
+
+const CHART_OPTS = {
+  reg:  { border:'#6ee7b7', fill:'rgba(110,231,183,.85)' },
+  spin: { border:'#fcd34d', fill:'rgba(252,211, 77,.85)' },
+  supp: { border:'#c4b5fd', fill:'rgba(196,181,253,.85)' },
+};
+
+function periodBadge(p) {
+  const m={SUPER_PEAK_AM:['p-am','Super AM'],ON_PEAK:['p-on','On-Peak'],
+           SUPER_PEAK_PM:['p-pm','Super PM'],OFF_PEAK:['p-off','Off-Peak']};
+  const [c,l]=m[p]||['p-off',p];
+  return `<span class="badge ${c}">${l}</span>`;
+}
+
+// ── Tab switching ─────────────────────────────────────────────────
+function switchTab(tab) {
+  _tab = tab;
+  document.getElementById('tab-prices').classList.toggle('active',  tab==='prices');
+  document.getElementById('tab-income').classList.toggle('active',  tab==='income');
+  document.getElementById('tab-gen-rev').classList.toggle('active', tab==='gen-rev');
+
+  const isGen = tab === 'gen-rev';
+  document.getElementById('date-controls').style.display  = isGen ? 'none'  : 'flex';
+  document.getElementById('tbl-wrap').style.display       = isGen ? 'none'  : 'block';
+  document.getElementById('gen-rev-panel').style.display  = isGen ? 'block' : 'none';
+
+  if (isGen) { loadGenRevTab(); return; }
+  if (tab==='prices' && _priceData.length)       renderPriceTable(_priceData);
+  else if (tab==='income' && _incomeData.length) renderIncomeTable(_incomeData);
+  else loadData();
+}
+
+// ── Dashboard ──────────────────────────────────────────────────────
+async function loadDashboard() {
+  try {
+    const d = await (await fetch('/api/dashboard')).json();
+    renderCards(d);
+    renderAnnualChart(d.annual);
+    renderDailyChart(d.last30_daily);
+    renderMonthlyChart(d.monthly_income);
+  } catch(e) { console.error('Dashboard:', e); }
+}
+
+function renderCards(d) {
+  const periods = [
+    {key:'yesterday',  label:`Yesterday (${d.as_of})`},
+    {key:'last_month', label:d.last_month?.label||'Last Month'},
+    {key:'last_year',  label:d.last_year?.label||'Last Year'},
+  ];
+  document.getElementById('dash-cards').innerHTML = periods.map(p => {
+    const v=d[p.key]||{};
+    return `<div class="card">
+      <div class="period">${p.label}</div>
+      <div class="metrics">
+        <div class="metric-item"><div class="metric-label">Regulating</div>
+          <div class="metric-val reg-col">${fmt(v.reg)}</div><div class="metric-unit">$/MW</div></div>
+        <div class="metric-item"><div class="metric-label">Spinning</div>
+          <div class="metric-val spin-col">${fmt(v.spin)}</div><div class="metric-unit">$/MW</div></div>
+        <div class="metric-item"><div class="metric-label">Supplemental</div>
+          <div class="metric-val supp-col">${fmt(v.supp)}</div><div class="metric-unit">$/MW</div></div>
+      </div></div>`;
+  }).join('');
+}
+
+function renderAnnualChart(annual) {
+  if (!annual) return;
+  const years=Object.keys(annual).sort(), curY=new Date().getFullYear().toString();
+  const ctx=document.getElementById('annual-chart').getContext('2d');
+  if (_annualChart) _annualChart.destroy();
+  _annualChart = new Chart(ctx, {
+    type:'bar',
+    data:{ labels:years.map(y=>y===curY?y+' YTD':y), datasets:[
+      {label:'Regulating',   data:years.map(y=>annual[y].reg),  backgroundColor:CHART_OPTS.reg.fill,  borderRadius:3},
+      {label:'Spinning',     data:years.map(y=>annual[y].spin), backgroundColor:CHART_OPTS.spin.fill, borderRadius:3},
+      {label:'Supplemental', data:years.map(y=>annual[y].supp), backgroundColor:CHART_OPTS.supp.fill, borderRadius:3},
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:'#94a3b8',font:{size:11},boxWidth:12,padding:14}},
+               tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${fmt(c.parsed.y)} $/MW`}}},
+      scales:{x:{ticks:{color:'#64748b',font:{size:10}},grid:{color:'rgba(255,255,255,0.04)'}},
+              y:{ticks:{color:'#64748b',font:{size:10},callback:v=>v.toLocaleString('en-CA')},grid:{color:'rgba(255,255,255,0.06)'}}}}
+  });
+}
+
+function renderDailyChart(daily) {
+  if (!daily||!daily.length) return;
+  const ctx=document.getElementById('daily-chart').getContext('2d');
+  if (_dailyChart) _dailyChart.destroy();
+  _dailyChart = new Chart(ctx, {
+    type:'line',
+    data:{labels:daily.map(d=>d.date.slice(5)), datasets:[
+      {label:'Regulating',   data:daily.map(d=>d.reg),  borderColor:CHART_OPTS.reg.border,  backgroundColor:'rgba(110,231,183,.08)',tension:.3,pointRadius:2,borderWidth:2,fill:true,yAxisID:'y'},
+      {label:'Spinning',     data:daily.map(d=>d.spin), borderColor:CHART_OPTS.spin.border, backgroundColor:'rgba(252,211, 77,.08)',tension:.3,pointRadius:2,borderWidth:2,fill:true,yAxisID:'y'},
+      {label:'Supplemental', data:daily.map(d=>d.supp), borderColor:CHART_OPTS.supp.border, backgroundColor:'rgba(196,181,253,.08)',tension:.3,pointRadius:2,borderWidth:2,fill:true,yAxisID:'y'},
+      {label:'Avg Pool Price',data:daily.map(d=>d.avg_pool),borderColor:'#93c5fd',backgroundColor:'rgba(147,197,253,.06)',tension:.3,pointRadius:2,borderWidth:1.5,fill:false,borderDash:[4,3],yAxisID:'y2'},
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{legend:{labels:{color:'#94a3b8',font:{size:11},boxWidth:12,padding:14}},
+               tooltip:{callbacks:{label:c=>c.datasetIndex===3?` ${c.dataset.label}: ${fmt(c.parsed.y)} $/MWh`:` ${c.dataset.label}: ${fmt(c.parsed.y)} $/MW`}}},
+      scales:{
+        x:{ticks:{color:'#64748b',font:{size:10},maxRotation:45},grid:{color:'rgba(255,255,255,0.04)'}},
+        y:{position:'left',ticks:{color:'#64748b',font:{size:10},callback:v=>v.toLocaleString('en-CA')},grid:{color:'rgba(255,255,255,0.06)'},title:{display:true,text:'Income $/MW',color:'#64748b',font:{size:10}}},
+        y2:{position:'right',ticks:{color:'#93c5fd',font:{size:10},callback:v=>v.toLocaleString('en-CA')},grid:{drawOnChartArea:false},title:{display:true,text:'Pool Price $/MWh',color:'#93c5fd',font:{size:10}}},
+      }}
+  });
+}
+
+function renderMonthlyChart(monthly) {
+  if (!monthly || !monthly.length) return;
+  _monthlyData = monthly;
+  const ctx = document.getElementById('monthly-chart').getContext('2d');
+  if (_monthlyChart) _monthlyChart.destroy();
+
+  // Show labels only for Jan of each year to avoid crowding
+  const labels = monthly.map(m => {
+    const [y, mo] = m.month.split('-');
+    return mo === '01' ? `Jan ${y}` : mo === '07' ? `Jul ${y}` : '';
+  });
+
+  _monthlyChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Regulating',
+          data: monthly.map(m => m.reg),
+          borderColor: CHART_OPTS.reg.border,
+          backgroundColor: 'rgba(110,231,183,.12)',
+          tension: 0.3, fill: true,
+          pointRadius: 3, pointHoverRadius: 5, borderWidth: 2,
+        },
+        {
+          label: 'Spinning',
+          data: monthly.map(m => m.spin),
+          borderColor: CHART_OPTS.spin.border,
+          backgroundColor: 'rgba(252,211,77,.10)',
+          tension: 0.3, fill: true,
+          pointRadius: 3, pointHoverRadius: 5, borderWidth: 2,
+        },
+        {
+          label: 'Supplemental',
+          data: monthly.map(m => m.supp),
+          borderColor: CHART_OPTS.supp.border,
+          backgroundColor: 'rgba(196,181,253,.10)',
+          tension: 0.3, fill: true,
+          pointRadius: 3, pointHoverRadius: 5, borderWidth: 2,
+        },
+      ],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#94a3b8', font: { size: 11 }, boxWidth: 12, padding: 14 } },
+        tooltip: {
+          callbacks: {
+            title: items => monthly[items[0].dataIndex]?.month || '',
+            label: c => ` ${c.dataset.label}: ${fmt(c.parsed.y)} $/MW`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { color: '#64748b', font: { size: 10 }, maxRotation: 0,
+                   callback: (_, i) => labels[i] },
+          grid: { color: 'rgba(255,255,255,0.04)' },
+        },
+        y: {
+          ticks: { color: '#64748b', font: { size: 10 },
+                   callback: v => v.toLocaleString('en-CA') },
+          grid: { color: 'rgba(255,255,255,0.06)' },
+          title: { display: true, text: '$/MW / month', color: '#64748b', font: { size: 10 } },
+        },
+      },
+    },
+  });
+}
+
+// ── Date range ────────────────────────────────────────────────────
+function quickRange(preset) {
+  ['yesterday','week','month','year','all'].forEach(p => {
+    const btn = document.getElementById('qr-'+p);
+    if (!btn) return;
+    if (p === preset) { btn.classList.remove('btn-ghost'); }
+    else              { btn.classList.add('btn-ghost'); }
+  });
+  const yest=yesterday(); let from,to;
+  if      (preset==='yesterday') { from=to=toISO(yest); }
+  else if (preset==='week')  { from=toISO(addDays(yest,-6)); to=toISO(yest); }
+  else if (preset==='month') {
+    const first=new Date(yest.getFullYear(),yest.getMonth(),1);
+    to=toISO(new Date(first-1));
+    from=toISO(new Date(new Date(to).getFullYear(),new Date(to).getMonth(),1));
+  } else if (preset==='year') {
+    const y=yest.getFullYear()-1; from=`${y}-01-01`; to=`${y}-12-31`;
+  } else { from='2021-01-01'; to=toISO(yest); }
+  document.getElementById('date-from').value=from;
+  document.getElementById('date-to').value=to;
+  loadData();
+}
+
+// ── Load data ─────────────────────────────────────────────────────
+async function loadData() {
+  if (_tab==='gen-rev') return;
+  const from=document.getElementById('date-from').value;
+  const to=document.getElementById('date-to').value;
+  if (!from||!to) return;
+  document.getElementById('tbl-wrap').innerHTML='<div class="msg"><span class="spin-icon"></span>&nbsp; Fetching…</div>';
+  document.getElementById('load-btn').disabled=true;
+  document.getElementById('row-count').textContent='—';
+  const tabAtStart=_tab;
+  try {
+    if (tabAtStart==='prices') {
+      const r=await fetch(`/api/data/table?start=${from}&end=${to}`);
+      if (_tab!=='prices') return;
+      const d=await r.json();
+      if (d.error){showError(d.error);return;}
+      _priceData=d.rows||[]; renderPriceTable(_priceData);
+    } else {
+      const r=await fetch(`/api/income/table?start=${from}&end=${to}`);
+      if (_tab!=='income') return;
+      const d=await r.json();
+      if (d.error){showError(d.error);return;}
+      _incomeData=d.rows||[]; renderIncomeTable(_incomeData);
+    }
+  } catch(e){ if(_tab===tabAtStart) showError(e.message); }
+  finally   { document.getElementById('load-btn').disabled=false; }
+}
+
+function showError(msg) {
+  document.getElementById('tbl-wrap').innerHTML=`<div class="msg" style="color:var(--danger)">${msg}</div>`;
+}
+
+// ── Price table ───────────────────────────────────────────────────
+function renderPriceTable(rows) {
+  document.getElementById('row-count').textContent=rows.length.toLocaleString();
+  if (!rows.length){document.getElementById('tbl-wrap').innerHTML='<div class="msg">No data found.</div>';return;}
+  let poolS=0,ailS=0,ailN=0,rOnS=0,rOffS=0,spOnS=0,spOffS=0,suOnS=0,suOffS=0,n=rows.length,onN=0,offN=0;
+  rows.forEach(r=>{
+    poolS+=r.pool_price;
+    if(r.ail_demand!=null){ailS+=r.ail_demand;ailN++;}
+    if(r.on_peak){rOnS+=r.reg_price;spOnS+=r.spin_price;suOnS+=r.supp_price;onN++;}
+    else         {rOffS+=r.reg_price;spOffS+=r.spin_price;suOffS+=r.supp_price;offN++;}
+  });
+  const avg=(v,c)=>c?(v/c).toFixed(2):'—';
+  const ailFmt=v=>v!=null?Math.round(v).toLocaleString():'—';
+  let prev=null;
+  const body=rows.map(r=>{
+    const first=r.date!==prev; prev=r.date; const he=r.hour+1;
+    const pk=r.on_peak?'<span class="badge p-on">On-Peak</span>':'<span class="badge p-off">Off-Peak</span>';
+    return `<tr class="${first?'day-first':''}">
+      <td class="left dim">${first?r.date:''}</td>
+      <td class="left">${String(r.hour).padStart(2,'0')}:00&nbsp;(HE${String(he).padStart(2,'0')})</td>
+      <td class="left">${pk}</td>
+      <td class="col-pool">${r.pool_price.toFixed(2)}</td>
+      <td style="color:#a78bfa">${ailFmt(r.ail_demand)}</td>
+      <td class="col-reg">${r.on_peak ?r.reg_price.toFixed(2):'—'}</td>
+      <td class="col-reg">${!r.on_peak?r.reg_price.toFixed(2):'—'}</td>
+      <td class="col-spin">${r.on_peak ?r.spin_price.toFixed(2):'—'}</td>
+      <td class="col-spin">${!r.on_peak?r.spin_price.toFixed(2):'—'}</td>
+      <td class="col-supp">${r.on_peak ?r.supp_price.toFixed(2):'—'}</td>
+      <td class="col-supp">${!r.on_peak?r.supp_price.toFixed(2):'—'}</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('tbl-wrap').innerHTML=`<table>
+    <thead>
+      <tr class="hdr-group">
+        <th class="left" colspan="3">Time</th>
+        <th class="col-pool">Pool Price</th>
+        <th style="color:#a78bfa">AIL Load</th>
+        <th class="col-reg" colspan="2">Regulating Reserve</th>
+        <th class="col-spin" colspan="2">Spinning Reserve</th>
+        <th class="col-supp" colspan="2">Supplemental Reserve</th>
+      </tr>
+      <tr class="hdr-cols">
+        <th class="left">Date</th><th class="left">Hour (MPT)</th><th class="left">Period</th>
+        <th class="col-pool">$/MWh</th>
+        <th style="color:#a78bfa">MW</th>
+        <th class="col-reg">On-Peak</th><th class="col-reg">Off-Peak</th>
+        <th class="col-spin">On-Peak</th><th class="col-spin">Off-Peak</th>
+        <th class="col-supp">On-Peak</th><th class="col-supp">Off-Peak</th>
+      </tr>
+    </thead>
+    <tbody>${body}</tbody>
+    <tfoot><tr>
+      <td class="left" colspan="3">Average (${n.toLocaleString()} hours)</td>
+      <td class="col-pool">${avg(poolS,n)}</td>
+      <td>${avg(ailS,ailN)}</td>
+      <td class="col-reg">${avg(rOnS,onN)}</td><td class="col-reg">${avg(rOffS,offN)}</td>
+      <td class="col-spin">${avg(spOnS,onN)}</td><td class="col-spin">${avg(spOffS,offN)}</td>
+      <td class="col-supp">${avg(suOnS,onN)}</td><td class="col-supp">${avg(suOffS,offN)}</td>
+    </tr></tfoot>
+  </table>`;
+}
+
+// ── Income table ──────────────────────────────────────────────────
+function renderIncomeTable(rows) {
+  document.getElementById('row-count').textContent=rows.length.toLocaleString();
+  if (!rows.length){document.getElementById('tbl-wrap').innerHTML='<div class="msg">No data found.</div>';return;}
+  let poolS=0,ailS=0,ailN=0,regS=0,spinS=0,suppS=0; const n=rows.length;
+  rows.forEach(r=>{
+    poolS+=r.pool_price;
+    if(r.ail_demand!=null){ailS+=r.ail_demand;ailN++;}
+    regS+=r.reg_income;spinS+=r.spin_income;suppS+=r.supp_income;
+  });
+  const avg=v=>(v/n).toFixed(2);
+  const ailAvg=ailN?(ailS/ailN).toFixed(0):'—';
+  const ailFmt=v=>v!=null?Math.round(v).toLocaleString():'—';
+  let prev=null;
+  const body=rows.map(r=>{
+    const first=r.date!==prev; prev=r.date; const he=r.hour+1;
+    return `<tr class="${first?'day-first':''}">
+      <td class="left dim">${first?r.date:''}</td>
+      <td class="left">${String(r.hour).padStart(2,'0')}:00&nbsp;(HE${String(he).padStart(2,'0')})</td>
+      <td class="left">${periodBadge(r.period)}</td>
+      <td class="col-pool">${r.pool_price.toFixed(2)}</td>
+      <td style="color:#a78bfa">${ailFmt(r.ail_demand)}</td>
+      <td class="col-reg">${r.reg_income.toFixed(2)}</td>
+      <td class="col-spin">${r.spin_income.toFixed(2)}</td>
+      <td class="col-supp">${r.supp_income.toFixed(2)}</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('tbl-wrap').innerHTML=`<table>
+    <thead>
+      <tr class="hdr-group">
+        <th class="left" colspan="3">Time</th>
+        <th class="col-pool">Pool Price</th>
+        <th style="color:#a78bfa">AIL Load</th>
+        <th class="col-reg">Regulating</th><th class="col-spin">Spinning</th><th class="col-supp">Supplemental</th>
+      </tr>
+      <tr class="hdr-cols">
+        <th class="left">Date</th><th class="left">Hour (MPT)</th><th class="left">Period</th>
+        <th class="col-pool">$/MWh</th>
+        <th style="color:#a78bfa">MW</th>
+        <th class="col-reg">Income $/MWh</th><th class="col-spin">Income $/MWh</th><th class="col-supp">Income $/MWh</th>
+      </tr>
+    </thead>
+    <tbody>${body}</tbody>
+    <tfoot><tr>
+      <td class="left" colspan="3">Average (${n.toLocaleString()} hours)</td>
+      <td class="col-pool">${avg(poolS)}</td>
+      <td>${ailAvg}</td>
+      <td class="col-reg">${avg(regS)}</td><td class="col-spin">${avg(spinS)}</td><td class="col-supp">${avg(suppS)}</td>
+    </tr></tfoot>
+  </table>`;
+}
+
+// ── CSV export ────────────────────────────────────────────────────
+function exportCSV() {
+  const from=document.getElementById('date-from').value, to=document.getElementById('date-to').value;
+  const pLabel={SUPER_PEAK_AM:'Super AM',ON_PEAK:'On-Peak',SUPER_PEAK_PM:'Super PM',OFF_PEAK:'Off-Peak'};
+  let csv,filename;
+  if (_tab==='prices'&&_priceData.length) {
+    const hdr=['Date','Hour (MPT)','HE','Period','Pool Price ($/MWh)','AIL Demand (MW)',
+      'Reg On-Peak','Reg Off-Peak','Spin On-Peak','Spin Off-Peak','Supp On-Peak','Supp Off-Peak'];
+    const rows=_priceData.map(r=>[r.date,`${String(r.hour).padStart(2,'0')}:00`,r.hour+1,
+      r.on_peak?'On-Peak':'Off-Peak',r.pool_price.toFixed(2),
+      r.ail_demand!=null?Math.round(r.ail_demand):'',
+      r.on_peak?r.reg_price.toFixed(2):'',!r.on_peak?r.reg_price.toFixed(2):'',
+      r.on_peak?r.spin_price.toFixed(2):'',!r.on_peak?r.spin_price.toFixed(2):'',
+      r.on_peak?r.supp_price.toFixed(2):'',!r.on_peak?r.supp_price.toFixed(2):''].join(','));
+    csv=[hdr.join(','),...rows].join('\n'); filename=`aeso_prices_${from}_to_${to}.csv`;
+  } else if (_tab==='income'&&_incomeData.length) {
+    const hdr=['Date','Hour (MPT)','HE','Period','Pool Price ($/MWh)','AIL Demand (MW)',
+      'Reg Income','Spin Income','Supp Income'];
+    const rows=_incomeData.map(r=>[r.date,`${String(r.hour).padStart(2,'0')}:00`,r.hour+1,
+      pLabel[r.period]||r.period,r.pool_price.toFixed(2),
+      r.ail_demand!=null?Math.round(r.ail_demand):'',
+      r.reg_income.toFixed(2),r.spin_income.toFixed(2),r.supp_income.toFixed(2)].join(','));
+    csv=[hdr.join(','),...rows].join('\n'); filename=`aeso_income_${from}_to_${to}.csv`;
+  } else return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=filename; a.click();
+}
+
+function exportMonthlyCSV() {
+  if (!_monthlyData.length) return;
+  const hdr = ['Month','Regulating ($/MW)','Spinning ($/MW)','Supplemental ($/MW)','Total ($/MW)'];
+  const rows = _monthlyData.map(m => {
+    const total = (m.reg + m.spin + m.supp).toFixed(2);
+    return [m.month, m.reg.toFixed(2), m.spin.toFixed(2), m.supp.toFixed(2), total].join(',');
+  });
+  const csv = [hdr.join(','), ...rows].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+  a.download = 'aeso_monthly_earnings.csv';
+  a.click();
+}
+
+// ── Status polling ────────────────────────────────────────────────
+async function pollStatus() {
+  try {
+    const d=await (await fetch('/api/status')).json();
+    const f=d.fetch, db=d.db;
+    if (db.pool_hours) {
+      const nr=f.next_refresh?' · next refresh '+f.next_refresh.slice(0,16).replace('T',' ')+' MPT':'';
+      const errNote=f.errors?.length?' · ⚠ '+f.errors.length+' error(s)':'';
+      document.getElementById('db-stats').textContent=
+        `DB: ${db.pool_hours.toLocaleString()} pool hrs · ${db.or_days.toLocaleString()} OR days · ${db.pool_from?.slice(0,10)} → ${db.pool_to?.slice(0,10)}${nr}${errNote}`;
+    }
+    const banner=document.getElementById('fetch-banner');
+    if (f.running) {
+      banner.classList.add('show');
+      const pct=f.total?Math.round(f.done/f.total*100):0;
+      document.getElementById('fetch-msg').textContent=`Fetching ${f.phase.replace(/_/g,' ')} — ${f.done}/${f.total}`;
+      document.getElementById('prog-fill').style.width=pct+'%';
+      document.getElementById('fetch-pct').textContent=pct+'%';
+      document.getElementById('refresh-btn').disabled=true;
+    } else {
+      banner.classList.remove('show');
+      document.getElementById('refresh-btn').disabled=false;
+      if (fetchPoller){clearInterval(fetchPoller);fetchPoller=null;}
+    }
+  } catch(_){}
+}
+
+async function triggerRefresh() {
+  const btn=document.getElementById('refresh-btn');
+  btn.disabled=true;
+  btn.textContent='↻ Starting…';
+  try {
+    const r=await (await fetch('/api/refresh',{method:'POST'})).json();
+    if (r.ok) {
+      // Start polling to show the progress banner
+      if (!fetchPoller) fetchPoller=setInterval(pollStatus,3000);
+      pollStatus();
+    } else {
+      btn.textContent='↻ Refresh';
+      btn.disabled=false;
+      alert(r.message);
+    }
+  } catch(e) {
+    btn.textContent='↻ Refresh';
+    btn.disabled=false;
+  }
+}
+
+// ── Generation Revenue ────────────────────────────────────────────
+const _fuelMeta = {
+  'GAS':            { icon: '🔥', label: 'Natural Gas',     color: '#f97316' },
+  'COAL':           { icon: '⚫', label: 'Coal',            color: '#78716c' },
+  'WIND':           { icon: '💨', label: 'Wind',            color: '#38bdf8' },
+  'SOLAR':          { icon: '☀️', label: 'Solar',           color: '#fbbf24' },
+  'HYDRO':          { icon: '💧', label: 'Hydro',           color: '#34d399' },
+  'ENERGY STORAGE': { icon: '🔋', label: 'Energy Storage',  color: '#a78bfa' },
+  'STORAGE':        { icon: '🔋', label: 'Energy Storage',  color: '#a78bfa' },
+  'DUAL FUEL':      { icon: '🔄', label: 'Dual Fuel',       color: '#fb923c' },
+  'OTHER':          { icon: '⚡', label: 'Other',           color: '#94a3b8' },
+  'BIOMASS':        { icon: '🌱', label: 'Biomass',         color: '#4ade80' },
+};
+function _fuelInfo(ft) {
+  if (!ft) return _fuelMeta['OTHER'];
+  const k = Object.keys(_fuelMeta).find(k => ft.toUpperCase().includes(k));
+  return k ? _fuelMeta[k] : { icon: '⚡', label: ft, color: '#94a3b8' };
+}
+
+// ── Plant economics: cost_per_kw ($USD), lifetime (years) ────────────
+// Sources: NREL ATB 2023, IEA, EIA capital cost estimates
+const _fuelEcon = {
+  'WIND':           { cost_per_kw: 1500, lifetime: 25, note: 'Onshore wind, NREL ATB 2023' },
+  'SOLAR':          { cost_per_kw: 1060, lifetime: 30, note: 'Utility PV, NREL ATB 2023'   },
+  'HYDRO':          { cost_per_kw: 2800, lifetime: 50, note: 'Run-of-river avg, IEA 2023'   },
+  'GAS':            { cost_per_kw:  950, lifetime: 30, note: 'CCGT avg, EIA 2023'           },
+  'COAL':           { cost_per_kw: 3800, lifetime: 40, note: 'Supercritical, EIA 2023'      },
+  'ENERGY STORAGE': { cost_per_kw: 1250, lifetime: 15, note: '4-hr BESS, NREL ATB 2023'    },
+  'STORAGE':        { cost_per_kw: 1250, lifetime: 15, note: '4-hr BESS, NREL ATB 2023'    },
+  'DUAL FUEL':      { cost_per_kw:  700, lifetime: 30, note: 'Simple cycle, EIA 2023'       },
+  'BIOMASS':        { cost_per_kw: 3200, lifetime: 25, note: 'Biomass steam, NREL 2023'     },
+  'OTHER':          { cost_per_kw: 2500, lifetime: 25, note: 'Generic estimate'             },
+};
+function _fuelEconInfo(ft) {
+  if (!ft) return _fuelEcon['OTHER'];
+  const key = Object.keys(_fuelEcon).find(k => ft.toUpperCase().includes(k));
+  return key ? _fuelEcon[key] : _fuelEcon['OTHER'];
+}
+
+// Strip the asset short-name prefix from full_name, e.g. "ACD1 Big Sky Solar" → "Big Sky Solar"
+function _displayName(asset) {
+  let fn = asset.full_name || asset.name;
+  const prefix = asset.name + ' ';
+  if (fn.startsWith(prefix)) fn = fn.slice(prefix.length);
+  return fn;
+}
+
+async function loadGenRevTab() {
+  const body=document.getElementById('gen-body');
+  body.innerHTML='<div class="msg"><span class="spin-icon"></span>&nbsp; Loading…</div>';
+  try {
+    const r=await fetch('/api/gen/dashboard');
+    if (!r.ok) throw new Error(`Server error ${r.status}`);
+    const d=await r.json();
+
+    const bli=document.getElementById('gen-box-link');
+    if (bli&&d.box_link) bli.value=d.box_link;
+
+    _chartObserver.disconnect();
+    Object.values(_genCharts).forEach(c=>{try{c.destroy();}catch(_){}});
+    for (const k in _genCharts) delete _genCharts[k];
+
+    const assets=d.assets||[];
+    if (!assets.length) {
+      body.innerHTML=`<div class="msg" style="display:flex;flex-direction:column;gap:8px">
+        <div style="font-size:2rem;opacity:.2">&#9889;</div>
+        <div>No generation assets yet.</div>
+        <div style="font-size:.75rem;color:var(--muted)">Upload CSV files using the button above.</div>
+      </div>`;
+      return;
+    }
+
+    // Index period & annual data by asset id
+    const byPeriod={};
+    ['yesterday','last_month','last_year'].forEach(p=>{
+      (d[p]||[]).forEach(row=>{
+        if (!byPeriod[row.asset_id]) byPeriod[row.asset_id]={};
+        byPeriod[row.asset_id][p]=row;
+      });
+    });
+    const byAnnual={};
+    (d.annual||[]).forEach(row=>{
+      if (!byAnnual[row.asset_id]) byAnnual[row.asset_id]=[];
+      byAnnual[row.asset_id].push({year:row.year,revenue:row.revenue});
+    });
+
+    // Group assets by fuel type, sorted
+    const groups={};
+    for (const a of assets) {
+      const ft=(a.fuel_type||'OTHER').toUpperCase();
+      if (!groups[ft]) groups[ft]=[];
+      groups[ft].push(a);
+    }
+    const _ftOrder={'WIND':0,'SOLAR':1,'HYDRO':2,'ENERGY STORAGE':3,'STORAGE':3};
+    const sortedGroups=Object.entries(groups).sort(([a],[b])=>{
+      const oa=_ftOrder[a]??99, ob=_ftOrder[b]??99;
+      return oa!==ob ? oa-ob : a.localeCompare(b);
+    });
+
+    // ── Build aggregates per fuel type ───────────────────────────────────
+    const aggByFt={};
+    for (const [ft, grpAssets] of sortedGroups) {
+      const agg={yest:0,lm:0,ly:0,mw:0};
+      for (const a of grpAssets) {
+        const p=byPeriod[a.id]||{};
+        agg.yest += (p.yesterday?.revenue||0);
+        agg.lm   += (p.last_month?.revenue||0);
+        agg.ly   += (p.last_year?.revenue||0);
+        agg.mw   += (a.max_mw||0);
+      }
+      aggByFt[ft]=agg;
+    }
+
+    // ── 1. Build summary strip HTML ──────────────────────────────────────
+    let summaryHTML='<div class="gen-summary-strip">';
+    for (const [ft, grpAssets] of sortedGroups) {
+      const fi=_fuelInfo(ft), agg=aggByFt[ft];
+      summaryHTML+=`
+        <div class="gen-summary-card" style="border-top:3px solid ${fi.color}">
+          <div class="gen-summary-top">
+            <span class="gen-summary-icon">${fi.icon}</span>
+            <div>
+              <div class="gen-summary-label">${fi.label}</div>
+              <div class="gen-summary-sub">${grpAssets.length} asset${grpAssets.length!==1?'s':''}${agg.mw>0?' &middot; '+Math.round(agg.mw).toLocaleString()+' MW':''}</div>
+            </div>
+          </div>
+          <div class="gen-summary-kpis">
+            <div class="gen-summary-kpi">
+              <span class="gen-summary-kpi-lbl">Yesterday</span>
+              <span class="gen-summary-kpi-val" style="color:#34d399">${fmtRev(agg.yest)}</span>
+            </div>
+            <div class="gen-summary-kpi">
+              <span class="gen-summary-kpi-lbl">${d.last_month_label||'Last Month'}</span>
+              <span class="gen-summary-kpi-val" style="color:var(--accent)">${fmtRev(agg.lm)}</span>
+            </div>
+            <div class="gen-summary-kpi">
+              <span class="gen-summary-kpi-lbl">${d.last_year_label||'Last Year'}</span>
+              <span class="gen-summary-kpi-val" style="color:#fcd34d">${fmtRev(agg.ly)}</span>
+            </div>
+          </div>
+        </div>`;
+    }
+    summaryHTML+='</div>';
+
+    // ── 2. Build section + card placeholders HTML ────────────────────────
+    let sectionsHTML='';
+    for (const [ft, grpAssets] of sortedGroups) {
+      const fi=_fuelInfo(ft);
+      sectionsHTML+=`
+        <div class="gen-cards-section">
+          <div class="gen-cards-section-hdr">
+            <span>${fi.icon}</span><span>${fi.label}</span>
+            <span class="gen-cards-section-count">${grpAssets.length} asset${grpAssets.length!==1?'s':''}</span>
+          </div>
+          <div class="gen-asset-grid" id="gen-grid-${ft.replace(/\W/g,'_')}">`;
+      for (const asset of grpAssets) {
+        const periods=byPeriod[asset.id]||{};
+        const annual=byAnnual[asset.id]||[];
+        sectionsHTML+=`<div class="gen-asset-card" data-asset-id="${asset.id}">${genCardHTML(asset,periods,d.last_month_label,d.last_year_label,d.as_of,annual)}</div>`;
+      }
+      sectionsHTML+='</div></div>';
+    }
+
+    body.innerHTML = summaryHTML + sectionsHTML;
+
+    // ── 3. Attach annual data + observe cards for lazy chart rendering ───
+    for (const [, grpAssets] of sortedGroups) {
+      for (const asset of grpAssets) {
+        const card=body.querySelector(`.gen-asset-card[data-asset-id="${asset.id}"]`);
+        if (card) {
+          card._genAnnual = byAnnual[asset.id]||[];
+          _chartObserver.observe(card);
+        }
+      }
+    }
+
+  } catch(e) {
+    document.getElementById('gen-body').innerHTML=
+      `<div class="msg" style="color:var(--danger)">Error: ${e.message}</div>`;
+    console.error('[GenRev]',e);
+  }
+}
+
+function genCardHTML(asset, periods, lmLabel, lyLabel, asOf, annual=[]) {
+  const range = (asset.earliest_dt && asset.latest_dt)
+    ? `${asset.earliest_dt.slice(0,10)} → ${asset.latest_dt.slice(0,10)}`
+    : 'No data';
+  const yest = periods.yesterday||{}, lm = periods.last_month||{}, ly = periods.last_year||{};
+  const displayName = _displayName(asset);
+  const mwBadge  = asset.max_mw ? `<span class="gen-badge mw">${Math.round(asset.max_mw)} MW</span>` : '';
+  const subBadge = asset.sub_fuel_type && asset.sub_fuel_type.toUpperCase() !== asset.fuel_type?.toUpperCase()
+    ? `<span class="gen-badge fuel">${asset.sub_fuel_type}</span>` : '';
+
+  // ── Economics estimates ─────────────────────────────────────────────
+  const econ = _fuelEconInfo(asset.fuel_type);
+  const buildCost = asset.max_mw ? asset.max_mw * 1000 * econ.cost_per_kw : null;
+
+  // Average annual revenue from available years (exclude partial current year)
+  const thisYear = new Date().getFullYear();
+  const fullYears = annual.filter(r => +r.year < thisYear && (r.revenue||0) > 0);
+  const avgAnnual = fullYears.length
+    ? fullYears.reduce((s,r) => s + (r.revenue||0), 0) / fullYears.length
+    : null;
+  const lifetimeEarnings = avgAnnual ? avgAnnual * econ.lifetime : null;
+  const payback = (buildCost && avgAnnual && avgAnnual > 0) ? buildCost / avgAnnual : null;
+
+  const fmtM = v => v == null ? '—'
+    : v >= 1e9 ? `$${(v/1e9).toFixed(2)}B`
+    : `$${(v/1e6).toFixed(1)}M`;
+
+  const econHTML = `
+    <div class="gen-econ-row">
+      <div class="gen-econ-item">
+        <span class="gen-econ-lbl">Est. Build Cost</span>
+        <span class="gen-econ-val">${fmtM(buildCost)}</span>
+        <span class="gen-econ-note">$${econ.cost_per_kw.toLocaleString()}/kW installed</span>
+      </div>
+      <div class="gen-econ-item">
+        <span class="gen-econ-lbl">Avg Annual Revenue</span>
+        <span class="gen-econ-val">${fmtM(avgAnnual)}</span>
+        <span class="gen-econ-note">${fullYears.length ? fullYears.length+' yr avg' : 'insufficient data'}</span>
+      </div>
+      <div class="gen-econ-item">
+        <span class="gen-econ-lbl">Lifetime Earnings Est.</span>
+        <span class="gen-econ-val">${fmtM(lifetimeEarnings)}</span>
+        <span class="gen-econ-note">${econ.lifetime}-yr plant life</span>
+      </div>
+      <div class="gen-econ-item">
+        <span class="gen-econ-lbl">Revenue Payback</span>
+        <span class="gen-econ-val">${payback ? payback.toFixed(1)+' yrs' : '—'}</span>
+        <span class="gen-econ-note">${econ.note}</span>
+      </div>
+    </div>`;
+
+  return `
+    <div class="gen-asset-hdr">
+      <div style="min-width:0">
+        <h4>${displayName}<span class="gen-asset-id"> — ${asset.name}</span></h4>
+        <div class="gen-asset-badges">${mwBadge}${subBadge}<span class="gen-badge" style="opacity:.5">${range}</span></div>
+      </div>
+      <button class="gen-del-btn" onclick="deleteAsset(${asset.id})" title="Remove">&#10005;</button>
+    </div>
+    <div class="gen-kpi-row">
+      <div class="gen-kpi">
+        <span class="gen-kpi-lbl">Yesterday (${asOf||''})</span>
+        <span class="gen-kpi-val green">${fmtRev(yest.revenue??0)}</span>
+      </div>
+      <div class="gen-kpi">
+        <span class="gen-kpi-lbl">${lmLabel||'Last Month'}</span>
+        <span class="gen-kpi-val blue">${fmtRev(lm.revenue??0)}</span>
+      </div>
+      <div class="gen-kpi">
+        <span class="gen-kpi-lbl">${lyLabel||'Last Year'}</span>
+        <span class="gen-kpi-val yellow">${fmtRev(ly.revenue??0)}</span>
+      </div>
+    </div>
+    ${econHTML}
+    <div class="gen-chart-wrap">
+      <div class="gen-chart-tabs">
+        <button class="gen-chart-tab active" onclick="setGenChartMode(${asset.id},'annual',this)">Annual</button>
+        <button class="gen-chart-tab"        onclick="setGenChartMode(${asset.id},'monthly',this)">Monthly</button>
+      </div>
+      <canvas id="gcanvas-${asset.id}"></canvas>
+    </div>`;
+}
+
+function buildGenChartAnnual(assetId,annual) {
+  const canvas=document.getElementById(`gcanvas-${assetId}`);
+  if (!canvas) return;
+  if (_genCharts[assetId]){_genCharts[assetId].destroy();delete _genCharts[assetId];}
+  const thisYear=new Date().getFullYear();
+  const rows=annual.filter(r=>+r.year>=thisYear-4);
+  if (!rows.length){canvas.style.display='none';return;}
+  canvas.style.display='';
+  _genCharts[assetId]=new Chart(canvas.getContext('2d'),{
+    type:'bar',
+    data:{labels:rows.map(r=>+r.year===thisYear?r.year+' YTD':r.year),
+          datasets:[{label:'Revenue ($)',data:rows.map(r=>+(r.revenue||0).toFixed(2)),
+            backgroundColor:'rgba(59,130,246,.7)',borderColor:'#3b82f6',borderWidth:1,borderRadius:4}]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+fmtRev(c.parsed.y)}}},
+      scales:{x:{ticks:{color:'#64748b',font:{size:10}},grid:{color:'rgba(255,255,255,0.04)'}},
+              y:{beginAtZero:true,ticks:{color:'#64748b',font:{size:10},callback:v=>fmtRev(v)},grid:{color:'rgba(255,255,255,0.06)'}}}}
+  });
+}
+
+async function buildGenChartMonthly(assetId) {
+  const canvas=document.getElementById(`gcanvas-${assetId}`);
+  if (!canvas) return;
+  if (_genCharts[assetId]){_genCharts[assetId].destroy();delete _genCharts[assetId];}
+  try {
+    const d=await (await fetch(`/api/gen/assets/${assetId}/summary`)).json();
+    const rows=(d.monthly||[]).slice(-24);
+    if (!rows.length){canvas.style.display='none';return;}
+    canvas.style.display='';
+    _genCharts[assetId]=new Chart(canvas.getContext('2d'),{
+      type:'bar',
+      data:{labels:rows.map(r=>r.month),
+            datasets:[{label:'Revenue ($)',data:rows.map(r=>+(r.revenue||0).toFixed(2)),
+              backgroundColor:'rgba(16,185,129,.7)',borderColor:'#10b981',borderWidth:1,borderRadius:4}]},
+      options:{responsive:true,maintainAspectRatio:false,
+        plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+fmtRev(c.parsed.y)}}},
+        scales:{x:{ticks:{color:'#64748b',font:{size:10},maxRotation:45},grid:{color:'rgba(255,255,255,0.04)'}},
+                y:{beginAtZero:true,ticks:{color:'#64748b',font:{size:10},callback:v=>fmtRev(v)},grid:{color:'rgba(255,255,255,0.06)'}}}}
+    });
+  } catch(e){console.error('[GenRev] monthly',e);}
+}
+
+function setGenChartMode(assetId,mode,btn) {
+  btn.parentElement.querySelectorAll('.gen-chart-tab').forEach(t=>t.classList.remove('active'));
+  btn.classList.add('active');
+  if (mode==='annual') {
+    const card=document.querySelector(`.gen-asset-card[data-asset-id="${assetId}"]`);
+    buildGenChartAnnual(assetId,card?._genAnnual||[]);
+  } else buildGenChartMonthly(assetId);
+}
+
+async function deleteAsset(assetId) {
+  const card=document.querySelector(`.gen-asset-card[data-asset-id="${assetId}"]`);
+  const name=card?.querySelector('h4')?.textContent||`Asset #${assetId}`;
+  if (!confirm(`Remove "${name}" and all its generation data?`)) return;
+  await fetch(`/api/gen/assets/${assetId}`,{method:'DELETE'});
+  loadGenRevTab();
+}
+
+function uploadGenCSV(event) {
+  const files = [...event.target.files];   // copy before reset clears the live FileList
+  document.getElementById('gen-file-input').value = '';
+  if (!files.length) return;
+
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+
+  // Show progress bar
+  const prog     = document.getElementById('gen-upload-progress');
+  const bar      = document.getElementById('gen-upload-bar');
+  const pct      = document.getElementById('gen-upload-pct');
+  const label    = document.getElementById('gen-upload-label');
+  const detail   = document.getElementById('gen-upload-detail');
+  const status   = document.getElementById('gen-sync-status');
+
+  const totalMB  = (files.reduce((s,f)=>s+f.size,0)/1048576).toFixed(1);
+  label.textContent = `Uploading ${files.length} file(s) (${totalMB} MB)…`;
+  detail.textContent = '';
+  bar.style.width = '0%';
+  pct.textContent = '0%';
+  prog.style.display = 'block';
+  status.textContent = '';
+
+  const xhr = new XMLHttpRequest();
+
+  xhr.upload.addEventListener('progress', e => {
+    if (!e.lengthComputable) return;
+    const p = Math.round(e.loaded / e.total * 100);
+    bar.style.width = p + '%';
+    pct.textContent = p + '%';
+    const sentMB = (e.loaded / 1048576).toFixed(1);
+    detail.textContent = `${sentMB} / ${totalMB} MB sent`;
+  });
+
+  xhr.upload.addEventListener('loadend', () => {
+    // Upload body sent — server is now parsing. Show waiting message.
+    label.textContent = 'Processing on server — please wait…';
+    detail.textContent = 'Parsing and inserting rows (this can take a few minutes for large files)';
+    bar.style.width = '100%';
+    pct.textContent = '⏳';
+  });
+
+  xhr.addEventListener('load', () => {
+    bar.style.width = '100%';
+    pct.textContent = '100%';
+    try {
+      const d = JSON.parse(xhr.responseText);
+      const ok   = (d.results||[]).filter(r=>r.ok);
+      const fail = (d.results||[]).filter(r=>!r.ok);
+      const rows = ok.reduce((s,r)=>s+(r.rows||0), 0);
+      const names = [...new Set(ok.flatMap(r=>r.assets||[]))];
+
+      label.textContent = `Done — ${ok.length} file(s) imported`;
+      detail.innerHTML  = names.length
+        ? `Assets: ${names.join(' · ')}`
+        : `${rows.toLocaleString()} rows imported`;
+
+      if (fail.length) {
+        detail.innerHTML += `<br><span style="color:var(--danger)">${fail.length} failed: ${fail.map(r=>r.file+' ('+r.error+')').join(', ')}</span>`;
+      }
+
+      status.textContent = `${rows.toLocaleString()} rows · ${names.length} asset(s)`;
+
+      // Auto-hide bar after 4 s
+      setTimeout(() => { prog.style.display = 'none'; }, 4000);
+      loadGenRevTab();
+    } catch(e) {
+      label.textContent = 'Upload failed — bad response';
+      detail.textContent = xhr.responseText.slice(0, 200);
+    }
+  });
+
+  xhr.addEventListener('error', () => {
+    label.textContent = 'Upload failed — network error';
+    detail.textContent = '';
+    status.textContent = 'Upload failed';
+  });
+
+  xhr.open('POST', '/api/gen/upload');
+  xhr.send(fd);
+}
+
+async function saveBoxLink() {
+  const link=document.getElementById('gen-box-link').value.trim();
+  await fetch('/api/gen/box-link',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({box_link:link||null})});
+  document.getElementById('gen-sync-status').textContent=link?'Box link saved ✔':'Box link cleared';
+}
+
+async function triggerBoxSync() {
+  const btn=document.getElementById('btn-box-sync');
+  const linkVal=document.getElementById('gen-box-link').value.trim();
+  if (linkVal) await saveBoxLink();
+  btn.disabled=true;
+  document.getElementById('gen-sync-status').textContent='Syncing…';
+  try {
+    const d=await (await fetch('/api/gen/sync',{method:'POST'})).json();
+    if (!d.ok){document.getElementById('gen-sync-status').textContent=d.error||'Failed';btn.disabled=false;return;}
+    clearInterval(_genSyncPoller);
+    _genSyncPoller=setInterval(async()=>{
+      const sd=await (await fetch('/api/gen/sync/status')).json();
+      updateSyncLog(sd.log||[]);
+      if (!sd.running){
+        clearInterval(_genSyncPoller);_genSyncPoller=null;btn.disabled=false;
+        document.getElementById('gen-sync-status').textContent='Sync complete ✔';
+        loadGenRevTab();
+      }
+    },2000);
+  } catch(e){btn.disabled=false;document.getElementById('gen-sync-status').textContent='Sync failed: '+e.message;}
+}
+
+function updateSyncLog(entries) {
+  const el=document.getElementById('gen-log');
+  if (!entries.length) return;
+  el.style.display='block';
+  el.innerHTML=entries.map(e=>{
+    const t=e.time?e.time.slice(11,19):'';
+    const cls=/error|fail|✗/i.test(e.msg)?'lerr':/===/.test(e.msg)?'lhead':'lok';
+    return `<div class="${cls}">${t?`[${t}] `:''}${e.msg}</div>`;
+  }).join('');
+  el.scrollTop=el.scrollHeight;
+}
+
+// ── Bootstrap ─────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  const yest=yesterday();
+  document.getElementById('date-from').value=toISO(yest);
+  document.getElementById('date-to').value=toISO(yest);
+  fetchPoller=setInterval(pollStatus,3000);
+  pollStatus();
+  loadDashboard();
+  loadData();
+});
+</script>
+</body>
+</html>
